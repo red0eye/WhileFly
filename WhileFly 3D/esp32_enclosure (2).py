@@ -1,0 +1,337 @@
+from pathlib import Path
+from build123d import *
+
+# Aerodynamic Stealth Drone-Pod Bolted Enclosure for ESP32-S3-DevKitC-1 v1.1
+# - Swept aerodynamic stealth nose cone (-X leading edge) with 42-deg faceted canopy & chin
+# - Longitudinal flow-aligned side chines/strakes (zero perpendicular drag)
+# - Swept V-groove dorsal channels on top lid (100% support-free flat-top print)
+# - Integrated low-profile drone frame M3 mounting tabs + zip-tie notches
+# - Dual Type-C stadium cutouts (10.0 x 5.0 mm) shielded on the rear +X tail
+# - Larger Ø 8.0 mm cable port on -Y side wall + 9.8 mm pin-header clearance
+
+L_IN = 82.0          # Internal cavity X (-41.0 to +41.0)
+W_IN = 44.0          # Internal cavity Y (-22.0 to +22.0)
+WALL_T = 2.6         # Side/end wall thickness
+FLOOR_T = 2.4        # Bottom floor thickness
+ROOF_T = 3.2         # Top lid roof thickness
+Z_PART = 15.4        # Parting plane Z (aligned to USB-C receptacle centerline)
+H_TOTAL = 24.8       # Total assembled height (Z = 0 to 24.8)
+
+L_OUT = L_IN + 2.0 * WALL_T      # 87.2 mm main body (-43.6 to +43.6)
+W_OUT = W_IN + 2.0 * WALL_T      # 49.2 mm main body (-24.6 to +24.6)
+NOSE_TIP_X = -62.0               # Swept aerodynamic nose tip (-18.4 mm ahead of cavity)
+NOSE_START_X = -39.0             # Where side hull tapers into stealth nose
+NOSE_TIP_HALF_W = 5.5            # Narrow 11.0 mm chisel nose tip
+TAIL_CHAMFER = 5.5               # Rear +X boat-tail corner chamfer
+Z_CEIL = H_TOTAL - ROOF_T        # 21.6 mm inner lid ceiling
+
+# 4x M3 corner bosses
+BOSS_X = 36.6                    # ±36.6 mm
+BOSS_Y = 18.2                    # ±18.2 mm
+BOSS_R = 4.6                     # 9.2 mm OD (>= 1.35 mm wall around counterbore)
+M3_TAP_DIA = 2.75                # Direct M3 self-tapping bore in bottom
+M3_TAP_Z_BOT = 4.0               # Blind hole bottom (11.4 mm depth)
+M3_CLR_DIA = 3.4                 # Top lid M3 clearance hole
+M3_CBORE_DIA = 6.5               # M3 SHCS head counterbore (head = 5.5 mm)
+M3_CBORE_DEPTH = 3.2             # M3 SHCS head height = 3.0 mm -> recessed flush
+
+# Cable & Type-C cutouts at parting line Z_PART = 15.4 mm
+USBC_SLOT_W = 10.0               # Type-C shaped stadium width
+USBC_SLOT_H = 5.0                # Type-C shaped stadium height
+USBC_SLOT_R = 2.2                # Type-C corner radius
+USBC_Y_OFFSET = 5.8              # Dual USB-C spacing (leaves 1.6 mm center bridge)
+MAIN_CABLE_DIA = 8.0             # Larger regular cable hole on -Y side wall
+MAIN_CABLE_X = -27.5             # Rear wiring zone clear of -X boss
+
+# ESP32-S3-DevKitC-1 v1.1 dimensions (69.0 x 25.4 x 1.6 mm)
+PCB_L = 69.0
+PCB_W = 25.4
+PCB_T = 1.6
+PCB_X_MAX = L_IN / 2.0 - 0.3     # +40.7 mm (flush against +X rear tail wall)
+PCB_X_MIN = PCB_X_MAX - PCB_L    # -28.3 mm
+PCB_CX = 0.5 * (PCB_X_MIN + PCB_X_MAX)  # +6.2 mm
+PCB_Z_BOT = FLOOR_T + 9.8        # 12.2 mm (clears 8.5 mm downward pin headers)
+PCB_Z_TOP = PCB_Z_BOT + PCB_T    # 13.8 mm
+
+boss_centers = [
+    (-BOSS_X, -BOSS_Y),
+    ( BOSS_X, -BOSS_Y),
+    ( BOSS_X,  BOSS_Y),
+    (-BOSS_X,  BOSS_Y),
+]
+
+def drone_pod_pts():
+    """Outer aerodynamic planform: swept stealth nose (-X) + boat-tail rear (+X)."""
+    hx = L_OUT / 2.0
+    hy = W_OUT / 2.0
+    return [
+        (NOSE_TIP_X,   -NOSE_TIP_HALF_W),
+        (NOSE_START_X, -hy),
+        (hx - TAIL_CHAMFER, -hy),
+        (hx,           -hy + TAIL_CHAMFER),
+        (hx,            hy - TAIL_CHAMFER),
+        (hx - TAIL_CHAMFER,  hy),
+        (NOSE_START_X,  hy),
+        (NOSE_TIP_X,    NOSE_TIP_HALF_W),
+    ]
+
+def inner_cavity_pts():
+    hx = L_IN / 2.0
+    hy = W_IN / 2.0
+    c = 5.0
+    return [
+        (-hx + c, -hy), ( hx - c, -hy),
+        ( hx, -hy + c), ( hx,  hy - c),
+        ( hx - c,  hy), (-hx + c,  hy),
+        (-hx,  hy - c), (-hx, -hy + c),
+    ]
+
+def cut_parting_openings_and_bezel():
+    """Subtract 2x Type-C stadium slots + recessed bezel (+X tail) and cable hole (-Y)."""
+    with BuildSketch(Plane.YZ.offset(L_OUT / 2.0 - 0.5)) as sk_bez:
+        with Locations((0, Z_PART)):
+            Rectangle(24.8, 8.2)
+    extrude(sk_bez.sketch, amount=1.0, mode=Mode.SUBTRACT)
+
+    for uy in (-USBC_Y_OFFSET, USBC_Y_OFFSET):
+        with BuildSketch(Plane.YZ.offset(L_IN / 2.0 - 0.5)) as sk_usbc:
+            with Locations((uy, Z_PART)):
+                RectangleRounded(USBC_SLOT_W, USBC_SLOT_H, radius=USBC_SLOT_R)
+        extrude(sk_usbc.sketch, amount=WALL_T + 1.5, mode=Mode.SUBTRACT)
+
+    with Locations(Pos(MAIN_CABLE_X, -W_IN / 2.0 - WALL_T / 2.0, Z_PART) * Rot(90, 0, 0)):
+        Cylinder(radius=MAIN_CABLE_DIA / 2.0, height=WALL_T + 2.0, mode=Mode.SUBTRACT)
+
+def add_longitudinal_chine(y_sign: float, z_bot: float, z_top: float, x_start: float, x_end: float):
+    """Add flow-aligned longitudinal side strake with 45-deg slopes (no perpendicular drag)."""
+    hy = W_OUT / 2.0
+    strake_out = 1.4
+    z_mid_b = z_bot + strake_out
+    z_mid_t = z_top - strake_out
+    y0 = y_sign * (hy - 0.2)
+    y1 = y_sign * (hy + strake_out)
+    pts = [
+        (y0, z_bot),
+        (y1, z_mid_b),
+        (y1, z_mid_t),
+        (y0, z_top),
+    ]
+    with BuildSketch(Plane.YZ.offset(x_start)) as sk_ch:
+        with BuildLine():
+            Polyline(*pts, close=True)
+        make_face()
+    extrude(sk_ch.sketch, amount=x_end - x_start)
+
+# --- 1. Bottom Housing (Aerodynamic Drone Pod Lower Hull) ---
+with BuildPart() as bp_bot:
+    with BuildSketch(Plane.XY):
+        with BuildLine():
+            Polyline(*drone_pod_pts(), close=True)
+        make_face()
+    extrude(amount=Z_PART)
+
+    # Bottom aerodynamic chin bevel (42-deg from vertical at nose -> < 45-deg overhang)
+    with Locations(Pos(-54.5, 0, 0) * Rot(0, -42, 0)):
+        Box(24.0, 60.0, 24.0, align=(Align.MAX, Align.CENTER, Align.MAX), mode=Mode.SUBTRACT)
+
+    # 1.2 mm 45-deg lower perimeter chamfer
+    bot_edges = bp_bot.edges().filter_by(lambda e: abs(e.center().Z) < 0.01)
+    chamfer(bot_edges, length=1.2)
+
+    # Inner cavity
+    with BuildSketch(Plane.XY.offset(FLOOR_T)):
+        with BuildLine():
+            Polyline(*inner_cavity_pts(), close=True)
+        make_face()
+    extrude(amount=Z_PART - FLOOR_T + 0.5, mode=Mode.SUBTRACT)
+
+    # 4 corner M3 bosses
+    for bx, by in boss_centers:
+        with Locations((bx, by, FLOOR_T + 0.5 * (Z_PART - FLOOR_T))):
+            Cylinder(radius=BOSS_R, height=Z_PART - FLOOR_T)
+
+    # Trim bosses cleanly to pod outer hull
+    with BuildSketch(Plane.XY):
+        with BuildLine():
+            Polyline(*drone_pod_pts(), close=True)
+        make_face()
+    extrude(amount=Z_PART + 0.5, mode=Mode.INTERSECT)
+
+    # Drill blind M3 tap bores
+    for bx, by in boss_centers:
+        with Locations((bx, by, 0.5 * (M3_TAP_Z_BOT + Z_PART + 0.5))):
+            Cylinder(radius=M3_TAP_DIA / 2.0, height=(Z_PART - M3_TAP_Z_BOT) + 0.5, mode=Mode.SUBTRACT)
+
+    # Internal PCB cradle rails INSIDE pin-header rows + outer locating tabs
+    for sign in (-1.0, 1.0):
+        with Locations((PCB_CX, sign * 6.5, 0.5 * (FLOOR_T + PCB_Z_BOT))):
+            Box(PCB_L - 8.0, 2.4, PCB_Z_BOT - FLOOR_T)
+        for gx in (PCB_X_MIN + 4.0, PCB_X_MAX - 10.0):
+            with Locations((gx, sign * (PCB_W / 2.0 + 0.9), 0.5 * (FLOOR_T + PCB_Z_BOT + 2.0))):
+                Box(6.0, 1.4, (PCB_Z_BOT - FLOOR_T) + 2.0)
+
+    # Rear -X PCB stop blocks
+    for sign in (-1.0, 1.0):
+        with Locations((PCB_X_MIN - 0.9, sign * 9.5, 0.5 * (FLOOR_T + PCB_Z_BOT + 2.0))):
+            Box(1.4, 5.0, (PCB_Z_BOT - FLOOR_T) + 2.0)
+
+    # Longitudinal aerodynamic strakes along flanks (below cable hole Z=15.4)
+    add_longitudinal_chine(+1.0, 3.6, 10.8, -36.0, 36.0)
+    add_longitudinal_chine(-1.0, 3.6, 10.8, -36.0, 36.0)
+
+    # Integrated drone mounting lugs (4x low-profile M3 / zip-tie base tabs at Z = 0..3.0 mm)
+    lug_y = W_OUT / 2.0 + 2.4   # ±27.0 mm (clean outer footprint)
+    for lx in (-18.0, 18.0):
+        for sign in (-1.0, 1.0):
+            with BuildSketch(Plane.XY) as sk_lug:
+                with Locations((lx, sign * (W_OUT / 2.0 + 1.4))):
+                    RectangleRounded(12.0, 6.2, radius=2.5)
+            extrude(sk_lug.sketch, amount=3.0)
+            with Locations((lx, sign * lug_y, 1.5)):
+                Cylinder(radius=1.65, height=4.0, mode=Mode.SUBTRACT)
+
+    cut_parting_openings_and_bezel()
+
+bottom_housing = bp_bot.part
+bottom_housing.label = "bottom_housing"
+
+# --- 2. Top Lid (Swept Stealth Drone Canopy, Flat-Top Printable) ---
+LID_H = H_TOTAL - Z_PART           # 9.4 mm (Z = 15.4 to 24.8)
+with BuildPart() as bp_lid:
+    with BuildSketch(Plane.XY.offset(Z_PART)):
+        with BuildLine():
+            Polyline(*drone_pod_pts(), close=True)
+        make_face()
+    extrude(amount=LID_H)
+
+    # 1.2 mm 45-deg upper perimeter chamfer
+    top_edges = bp_lid.edges().filter_by(lambda e: abs(e.center().Z - H_TOTAL) < 0.01)
+    chamfer(top_edges, length=1.2)
+
+    # Swept 42-deg aerodynamic stealth nose canopy bevel (42-deg from vertical -> <45-deg FDM overhang)
+    with Locations(Pos(-53.5, 0, H_TOTAL) * Rot(0, 42, 0)):
+        Box(24.0, 60.0, 24.0, align=(Align.MAX, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+
+    # Hollow inner pocket up to Z_CEIL = 21.6 mm
+    with BuildSketch(Plane.XY.offset(Z_PART - 0.5)):
+        with BuildLine():
+            Polyline(*inner_cavity_pts(), close=True)
+        make_face()
+    extrude(amount=(Z_CEIL - Z_PART) + 0.5, mode=Mode.SUBTRACT)
+
+    # 4 corner bolt pads
+    for bx, by in boss_centers:
+        with Locations((bx, by, Z_PART + 0.5 * LID_H)):
+            Cylinder(radius=BOSS_R, height=LID_H)
+
+    # Trim pads cleanly to outer hull + nose bevel
+    with BuildSketch(Plane.XY.offset(Z_PART)):
+        with BuildLine():
+            Polyline(*drone_pod_pts(), close=True)
+        make_face()
+    extrude(amount=LID_H, mode=Mode.INTERSECT)
+
+    # Longitudinal upper flow chines along X
+    add_longitudinal_chine(+1.0, Z_PART + 0.8, H_TOTAL - 2.6, -34.0, 34.0)
+    add_longitudinal_chine(-1.0, Z_PART + 0.8, H_TOTAL - 2.6, -34.0, 34.0)
+
+    # Drill M3 clearance + SHCS counterbore
+    for bx, by in boss_centers:
+        with Locations((bx, by, Z_PART + 0.5 * LID_H)):
+            Cylinder(radius=M3_CLR_DIA / 2.0, height=LID_H + 1.0, mode=Mode.SUBTRACT)
+        with Locations((bx, by, H_TOTAL - 0.5 * M3_CBORE_DEPTH + 0.25)):
+            Cylinder(radius=M3_CBORE_DIA / 2.0, height=M3_CBORE_DEPTH + 0.5, mode=Mode.SUBTRACT)
+
+    # Longitudinal 45-deg aerodynamic V-channels on top canopy (zero perpendicular drag, 0% overhang)
+    for ty in (-11.0, 0.0, 11.0):
+        v_pts = [
+            (ty - 1.2, H_TOTAL + 0.1),
+            (ty + 1.2, H_TOTAL + 0.1),
+            (ty,       H_TOTAL - 1.1),
+        ]
+        with BuildSketch(Plane.YZ.offset(-30.0)) as sk_vtrench:
+            with BuildLine():
+                Polyline(*v_pts, close=True)
+            make_face()
+        extrude(sk_vtrench.sketch, amount=58.0, mode=Mode.SUBTRACT)
+
+    cut_parting_openings_and_bezel()
+
+top_lid = bp_lid.part
+top_lid.label = "top_lid"
+
+# --- 3. Internal ESP32-S3-DevKitC-1 v1.1 Board (flush at +X tail wall) ---
+with BuildPart() as bp_pcb:
+    with Locations((PCB_CX, 0, PCB_Z_BOT + PCB_T / 2.0)):
+        Box(PCB_L, PCB_W, PCB_T)
+esp32_pcb = bp_pcb.part
+esp32_pcb.label = "esp32_s3_pcb"
+
+with BuildPart() as bp_wroom:
+    with Locations((PCB_X_MIN + 16.5, 0, PCB_Z_TOP + 1.55)):
+        Box(18.0, 18.0, 3.1)
+    with Locations((PCB_X_MIN + 3.75, 0, PCB_Z_TOP + 0.6)):
+        Box(7.5, 18.0, 1.2)
+esp32_wroom = bp_wroom.part
+esp32_wroom.label = "esp32_s3_wroom_module"
+
+with BuildPart() as bp_usbc:
+    for uy in (-USBC_Y_OFFSET, USBC_Y_OFFSET):
+        with Locations((PCB_X_MAX - 3.5, uy, PCB_Z_TOP + 1.6)):
+            Box(7.4, 9.0, 3.2)
+    for by_btn in (-5.8, 5.8):
+        with Locations((PCB_X_MAX - 11.5, by_btn, PCB_Z_TOP + 0.75)):
+            Box(3.5, 2.8, 1.5)
+esp32_dual_usbc = bp_usbc.part
+esp32_dual_usbc.label = "esp32_dual_usbc_and_buttons"
+
+with BuildPart() as bp_pins:
+    for sign in (-1.0, 1.0):
+        with Locations((PCB_CX + 1.5, sign * 11.43, PCB_Z_BOT - 4.25)):
+            Box(56.0, 2.54, 8.5)
+esp32_headers = bp_pins.part
+esp32_headers.label = "esp32_pin_headers"
+
+# --- 4. 4x M3 x 16 mm Socket Head Cap Screws ---
+SHCS_HEAD_DIA = 5.5
+SHCS_HEAD_H = 3.0
+SHCS_SHANK_DIA = 2.70
+SHCS_SHANK_LEN = 16.0
+Z_HEAD_SEAT = H_TOTAL - M3_CBORE_DEPTH  # 21.6 mm
+
+m3_bolts = []
+for idx, (bx, by) in enumerate(boss_centers, start=1):
+    with BuildPart() as bp_bolt:
+        with Locations((bx, by, Z_HEAD_SEAT + 0.5 * SHCS_HEAD_H)):
+            Cylinder(radius=SHCS_HEAD_DIA / 2.0, height=SHCS_HEAD_H)
+        with BuildSketch(Plane.XY.offset(Z_HEAD_SEAT + SHCS_HEAD_H)):
+            RegularPolygon(radius=1.45, side_count=6)
+        extrude(amount=-1.5, mode=Mode.SUBTRACT)
+        with Locations((bx, by, Z_HEAD_SEAT - 0.5 * SHCS_SHANK_LEN)):
+            Cylinder(radius=SHCS_SHANK_DIA / 2.0, height=SHCS_SHANK_LEN)
+    b = bp_bolt.part
+    b.label = f"m3_bolt_{idx}"
+    m3_bolts.append(b)
+
+# Export printable STLs & STEP kits
+out_dir = Path(r"C:\Users\admin\.gemini\antigravity\scratch\esp32_enclosure")
+out_dir.mkdir(parents=True, exist_ok=True)
+export_stl(bottom_housing, str(out_dir / "bottom_housing.stl"))
+top_lid_printable = top_lid.moved(Location((0, 0, H_TOTAL), (180, 0, 0)))
+top_lid_printable.label = "top_lid_print_orientation"
+export_stl(top_lid_printable, str(out_dir / "top_lid.stl"))
+export_step(Compound(children=[bottom_housing, top_lid]), str(out_dir / "esp32_enclosure_print_only.step"))
+
+print_bed_assy = Compound(children=[bottom_housing, top_lid_printable.moved(Location((0, W_OUT + 14.0, 0)))])
+export_step(print_bed_assy, str(out_dir / "esp32_enclosure_print_bed.step"))
+export_stl(print_bed_assy, str(out_dir / "esp32_enclosure_print_bed.stl"))
+
+result = Compound(children=[
+    bottom_housing,
+    top_lid,
+    esp32_pcb,
+    esp32_wroom,
+    esp32_dual_usbc,
+    esp32_headers,
+    *m3_bolts,
+])
