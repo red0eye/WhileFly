@@ -1,0 +1,97 @@
+diff --git a/Makefile b/Makefile
+index dd10dcf..a838c9f 100644
+--- a/Makefile
++++ b/Makefile
+@@ -261,6 +261,8 @@ INCLUDE_DIRS    := $(INCLUDE_DIRS) \
+ VPATH           := $(VPATH):$(TARGET_DIR)
+ 
+ include $(MAKE_SCRIPT_DIR)/source.mk
++SPEED_OPTIMISED_SRC := $(filter-out $(MCU_EXCLUDES),$(SPEED_OPTIMISED_SRC))
++SIZE_OPTIMISED_SRC := $(filter-out $(MCU_EXCLUDES),$(SIZE_OPTIMISED_SRC))
+ 
+ ifneq ($(TARGET),)
+ ifneq ($(filter-out $(SRC),$(SPEED_OPTIMISED_SRC)),)
+diff --git a/src/main/drivers/serial_tcp.c b/src/main/drivers/serial_tcp.c
+index a922cc7..b4f1c41 100644
+--- a/src/main/drivers/serial_tcp.c
++++ b/src/main/drivers/serial_tcp.c
+@@ -116,7 +116,7 @@ static tcpPort_t* tcpReconfigure(tcpPort_t *s, int id)
+     dyad_setNoDelay(s->serv, 1);
+     dyad_addListener(s->serv, DYAD_EVENT_ACCEPT, onAccept, s);
+ 
+-    if (dyad_listenEx(s->serv, NULL, BASE_PORT + id + 1, 10) == 0) {
++    if (dyad_listenEx(s->serv, "127.0.0.1", BASE_PORT + id + 1, 10) == 0) {
+         fprintf(stderr, "bind port %u for UART%u\n", (unsigned)BASE_PORT + id + 1, (unsigned)id + 1);
+     } else {
+         fprintf(stderr, "bind port %u for UART%u failed!!\n", (unsigned)BASE_PORT + id + 1, (unsigned)id + 1);
+diff --git a/src/main/io/serial.c b/src/main/io/serial.c
+index 1dd11ac..92681de 100644
+--- a/src/main/io/serial.c
++++ b/src/main/io/serial.c
+@@ -269,6 +269,8 @@ void pgResetFn_serialConfig(serialConfig_t *serialConfig)
+     }
+ 
+     serialConfig->portConfigs[0].functionMask = FUNCTION_MSP;
++    serialConfig->portConfigs[1].functionMask = FUNCTION_TELEMETRY_MAVLINK;
++    serialConfig->portConfigs[1].telemetry_baudrateIndex = BAUD_57600;
+ 
+ #ifdef MSP_UART
+     serialPortConfig_t *uart2Config = serialFindPortConfigurationMutable(MSP_UART);
+diff --git a/src/platform/SIMULATOR/mk/SITL.mk b/src/platform/SIMULATOR/mk/SITL.mk
+index 757b0e4..e90a2e7 100644
+--- a/src/platform/SIMULATOR/mk/SITL.mk
++++ b/src/platform/SIMULATOR/mk/SITL.mk
+@@ -33,6 +33,7 @@ MCU_EXCLUDES = \
+         io/displayport_oled.c
+ 
+ TARGET_MAP  = $(OBJECT_DIR)/$(FORKNAME)_$(TARGET).map
++MCU_EXCLUDES += drivers/bus_i2c_utils.c drivers/dma_common.c fc/gps_lap_timer.c io/pidaudio.c common/stopwatch.c
+ 
+ LIBS        = -lm -lpthread -lc -lrt
+ 
+diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
+index 595c90a..d6c3779 100644
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -784,6 +784,15 @@ bool usbCableIsInserted(void)
+     return false;
+ }
+ 
++#include "drivers/bus.h"
++bool useDshotTelemetry = false;
++uint8_t mpuGyroReadRegister(const extDevice_t *dev, uint8_t reg)
++{
++    (void)dev;
++    (void)reg;
++    return 0;
++}
++
+ const mcuTypeInfo_t *getMcuTypeInfo(void)
+ {
+     static const mcuTypeInfo_t info = { .id = MCU_TYPE_SIMULATOR, .name = "SIMULATOR" };
+diff --git a/src/platform/SIMULATOR/target/SITL/target.h b/src/platform/SIMULATOR/target/SITL/target.h
+index d25d018..9556716 100644
+--- a/src/platform/SIMULATOR/target/SITL/target.h
++++ b/src/platform/SIMULATOR/target/SITL/target.h
+@@ -130,7 +130,7 @@
+ #undef USE_TELEMETRY_FRSKY_HUB
+ #undef USE_TELEMETRY_HOTT
+ #undef USE_TELEMETRY_SMARTPORT
+-#undef USE_TELEMETRY_MAVLINK
++#define USE_TELEMETRY_MAVLINK
+ #undef USE_RESOURCE_MGMT
+ #undef USE_CMS
+ #undef USE_TELEMETRY_CRSF
+diff --git a/src/platform/SIMULATOR/udplink.c b/src/platform/SIMULATOR/udplink.c
+index 21658f6..baf74a7 100644
+--- a/src/platform/SIMULATOR/udplink.c
++++ b/src/platform/SIMULATOR/udplink.c
+@@ -31,7 +31,7 @@ int udpInit(udpLink_t* link, const char* addr, int port, bool isServer)
+     link->port = port;
+ 
+     if (addr == NULL) {
+-        link->si.sin_addr.s_addr = htonl(INADDR_ANY);
++        link->si.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+     }else{
+         link->si.sin_addr.s_addr = inet_addr(addr);
+     }

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0f19" />
+    <title>WhileFly · Telemetry</title>
+    <link rel="stylesheet" href="/web/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <div class="brand">
+          <i class="logo"><i data-lucide="navigation"></i></i>
+          <div>
+            <span class="desktop">ESP32 Drone Bridge</span
+            ><span class="mobile" id="ssid">ESP32-UAV-01</span
+            ><small class="mobile">LIVE TELEMETRY</small>
+          </div>
+        </div>
+        <div class="tags desktop">
+          <span class="blue"><i data-lucide="wifi"></i>AP 192.168.4.1</span
+          ><span id="link">Connecting…</span>
+        </div>
+      </div>
+      <nav aria-label="Bridge">
+        <button id="connect">
+          <i data-lucide="wifi"></i><span class="desktop">Wi-Fi Config</span
+          ><span class="mobile">Connect</span>
+        </button>
+        <button disabled>
+          <i data-lucide="file-text"></i><span class="desktop">Flight Logs</span
+          ><span class="mobile">Logs</span>
+        </button>
+        <button id="live" aria-current="page">
+          <i data-lucide="activity"></i>Telemetry
+        </button>
+        <button disabled><i data-lucide="settings"></i>Settings</button>
+      </nav>
+    </header>
+    <main>
+      <div class="row intro">
+        <div class="desktop">
+          <h1>Live telemetry</h1>
+          <p>Read-only flight controller data · refreshed up to 10 Hz</p>
+        </div>
+        <div class="tags">
+          <span class="desktop">READ ONLY</span><span id="armed">UNKNOWN</span
+          ><span class="blue" id="source">CONNECTING</span
+          ><span id="sim" hidden>SIMULATED</span>
+        </div>
+      </div>
+      <p id="notice" role="status" hidden></p>
+      <section class="battery">
+        <div class="row">
+          <h2><i data-lucide="battery-full"></i>Battery</h2>
+          <span class="blue" id="cells">—</span>
+        </div>
+        <div class="volts"><b id="volt">—</b><em>V</em></div>
+        <div class="details">
+          <small id="perCell">— V / cell</small
+          ><meter
+            min="0"
+            max="100"
+            hidden
+            aria-label="Battery remaining"
+          ></meter>
+          <div><b id="curr">—</b><label>Current</label></div>
+          <div><b id="used">—</b><label>Used</label></div>
+        </div>
+      </section>
+      <div class="grid">
+        <section>
+          <h2><i data-lucide="locate-fixed"></i>GPS</h2>
+          <b id="sat">—</b>
+        </section>
+        <section>
+          <h2><i data-lucide="navigation"></i>Altitude</h2>
+          <b id="alt">—</b>
+        </section>
+        <section>
+          <h2><i data-lucide="signal"></i>RC link</h2>
+          <b id="lq">—</b>
+        </section>
+        <section>
+          <h2><i data-lucide="gauge"></i>Speed</h2>
+          <b id="speed">—</b>
+        </section>
+      </div>
+      <section class="chart">
+        <div class="row">
+          <h2>
+            <span class="desktop">Voltage &amp; current</span
+            ><span class="mobile">Power · live</span>
+          </h2>
+          <div class="tags">
+            <button class="blue" aria-pressed="true">Voltage</button
+            ><button class="orange" aria-pressed="true">Current</button>
+          </div>
+        </div>
+        <canvas
+          aria-label="Recent voltage and current, independently scaled"
+        ></canvas>
+      </section>
+    </main>
+    <dialog>
+      <form method="dialog">
+        <div class="row">
+          <h1>Bridge connection</h1>
+          <button aria-label="Close">×</button>
+        </div>
+        <p id="info"></p>
+        <p>
+          Join the bridge Wi-Fi and open
+          <a href="http://192.168.4.1/">192.168.4.1</a> in your browser.
+        </p>
+        <button class="blue" id="retry">Reconnect</button>
+      </form>
+    </dialog>
+    <script type="module" src="/web/main.ts"></script>
+  </body>
+</html>
