@@ -1,6 +1,10 @@
 #pragma once
 #include <Arduino.h>
+#if __has_include(<common/mavlink.h>)
 #include <common/mavlink.h>
+#else
+#include <MAVLink.h>
+#endif
 
 namespace telemetry {
 constexpr unsigned kBaud = 57600;

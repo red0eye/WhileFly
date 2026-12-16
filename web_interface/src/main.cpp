@@ -1,13 +1,17 @@
 #include <Arduino.h>
+#include <WiFi.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <LittleFS.h>
-#include <AsyncFsWebServer.h>
+#include <ESPAsyncWebServer.h>
 #include <Preferences.h>
 #include "telemetry.h"
+#include "logger.h"
 #include "dashboard.h"
 
 constexpr char ssid[] = "ESP32-UAV-01";
 constexpr char testPassword[] = "test1234"; // Set to "" to resume the stored device password.
-AsyncFsWebServer server(LittleFS, 80, "whilefly");
+AsyncWebServer server(80);
 AsyncWebSocket events("/ws");
 DNSServer dns;
 bool apReady = false;
@@ -37,6 +41,7 @@ String password() {
 void setup() {
   Serial.begin(115200);
   Serial2.begin(telemetry::kBaud, SERIAL_8N1, telemetry::kRx, telemetry::kTx);
+  logger::begin();
   String key = password();
   WiFi.mode(WIFI_AP);
   apReady = key.length()>=8 && WiFi.softAP(ssid,key.c_str());
@@ -58,8 +63,31 @@ void setup() {
       serveAsset(req, asset);
     });
   }
+  server.on("/api/logs", HTTP_GET, [](AsyncWebServerRequest* req) {
+    req->send(200, "application/json", logger::listJSON());
+  });
+  server.on("/api/logs/download", HTTP_GET, [](AsyncWebServerRequest* req) {
+    if (!req->hasParam("file")) return req->send(400, "text/plain", "Missing file param");
+    String name = req->getParam("file")->value();
+    String path = logger::safePath(name);
+    if (path.isEmpty() || !LittleFS.exists(path)) return req->send(404, "text/plain", "Log not found");
+    logger::flushIfActive(name);
+    AsyncWebServerResponse* res = req->beginResponse(LittleFS, path, "text/csv", true);
+    res->addHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
+    req->send(res);
+  });
+  server.on("/api/logs/delete", HTTP_POST, [](AsyncWebServerRequest* req) {
+    if (!req->hasParam("file")) return req->send(400, "text/plain", "Missing file param");
+    String name = req->getParam("file")->value();
+    bool ok = logger::removeFile(name);
+    req->send(ok ? 200 : 404, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+  });
+  server.on("/api/logs/clear", HTTP_POST, [](AsyncWebServerRequest* req) {
+    logger::clearAll();
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
   server.onNotFound([](AsyncWebServerRequest* req){
-    if (req->url().startsWith("/assets/")) return req->send(404);
+    if (req->url().startsWith("/assets/") || req->url().startsWith("/api/")) return req->send(404);
     req->redirect("http://192.168.4.1/");
   });
   server.begin();
@@ -87,6 +115,7 @@ void loop() {
   if (now-last >= 100) {
     last = now;
     if (!telemetry::uart.heart.valid && !telemetry::testing) telemetry::simulate(now);
+    logger::record(now);
     String payload = telemetry::getTelemetryJSON(millis());
     events.cleanupClients(4);
     if (events.count() && events.availableForWriteAll()) events.textAll(payload);

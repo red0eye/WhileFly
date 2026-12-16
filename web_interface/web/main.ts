@@ -9,6 +9,10 @@ import {
   LocateFixed,
   Signal,
   Gauge,
+  Download,
+  Trash2,
+  RefreshCw,
+  HardDrive,
 } from "lucide";
 import { plot } from "./plot";
 
@@ -23,6 +27,10 @@ createIcons({
     LocateFixed,
     Signal,
     Gauge,
+    Download,
+    Trash2,
+    RefreshCw,
+    HardDrive,
   },
 });
 type Reading = number | null;
@@ -126,7 +134,141 @@ function connect() {
   };
 }
 el("connect").onclick = () => dialog.showModal();
-el("live").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+const telemetryView = el("telemetryView");
+const logsView = el("logsView");
+const liveBtn = el("live");
+const logsBtn = el("logsBtn");
+let logsTimer: number | undefined;
+
+interface LogFile {
+  name: string;
+  size: number;
+  active: boolean;
+}
+interface LogsResponse {
+  ready: boolean;
+  total: number;
+  used: number;
+  free: number;
+  files: LogFile[];
+}
+
+const fmtBytes = (b: number) =>
+  b >= 1024 * 1024
+    ? (b / (1024 * 1024)).toFixed(2) + " MB"
+    : b >= 1024
+      ? (b / 1024).toFixed(1) + " KB"
+      : b + " B";
+
+function renderLogs(res: LogsResponse) {
+  const pct = res.total > 0 ? Math.min(100, Math.round((res.used / res.total) * 100)) : 0;
+  el("storageText").textContent = res.ready
+    ? `${fmtBytes(res.used)} / ${fmtBytes(res.total)} (${pct}% · ${fmtBytes(res.free)} free)`
+    : "LittleFS unavailable";
+  el("storageFill").style.width = pct + "%";
+  const list = el("logsList");
+  list.replaceChildren();
+  if (!res.files.length) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "No flight logs recorded yet. Connect flight controller to start logging.";
+    list.append(p);
+    return;
+  }
+  for (const f of res.files) {
+    const row = document.createElement("div");
+    row.className = "log-item";
+
+    const meta = document.createElement("div");
+    meta.className = "log-meta";
+    const name = document.createElement("span");
+    name.className = "log-name";
+    name.textContent = f.name;
+    const size = document.createElement("span");
+    size.className = "log-size";
+    size.textContent = fmtBytes(f.size);
+    meta.append(name, size);
+    if (f.active) {
+      const badge = document.createElement("span");
+      badge.className = "log-badge";
+      badge.textContent = "REC";
+      meta.append(badge);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "log-actions";
+    const dl = document.createElement("a");
+    dl.className = "blue";
+    dl.href = `/api/logs/download?file=${encodeURIComponent(f.name)}`;
+    dl.download = f.name;
+    dl.textContent = "Download";
+
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      if (import.meta.env.DEV) return;
+      await fetch(`/api/logs/delete?file=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+      });
+      loadLogs();
+    };
+
+    actions.append(dl, del);
+    row.append(meta, actions);
+    list.append(row);
+  }
+}
+
+async function loadLogs() {
+  if (import.meta.env.DEV) {
+    renderLogs({
+      ready: true,
+      total: 3 * 1024 * 1024,
+      used: 512 * 1024,
+      free: 2.5 * 1024 * 1024,
+      files: [
+        { name: "flight_0003.csv", size: 48210, active: true },
+        { name: "flight_0002.csv", size: 215400, active: false },
+        { name: "flight_0001.csv", size: 198320, active: false },
+      ],
+    });
+    return;
+  }
+  try {
+    const resp = await fetch("/api/logs");
+    if (resp.ok) renderLogs(await resp.json());
+  } catch {
+    el("storageText").textContent = "Failed to load logs";
+  }
+}
+
+function showView(view: "telemetry" | "logs") {
+  const isLogs = view === "logs";
+  telemetryView.hidden = isLogs;
+  logsView.hidden = !isLogs;
+  liveBtn.toggleAttribute("aria-current", !isLogs);
+  if (!isLogs) liveBtn.setAttribute("aria-current", "page");
+  logsBtn.toggleAttribute("aria-current", isLogs);
+  if (isLogs) logsBtn.setAttribute("aria-current", "page");
+  clearInterval(logsTimer);
+  if (isLogs) {
+    loadLogs();
+    logsTimer = window.setInterval(loadLogs, 5000);
+  }
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+liveBtn.onclick = () => showView("telemetry");
+logsBtn.onclick = () => showView("logs");
+el("refreshLogs").onclick = () => loadLogs();
+el("clearLogs").onclick = async () => {
+  if (!confirm("Delete all flight logs from ESP32?")) return;
+  if (!import.meta.env.DEV) {
+    await fetch("/api/logs/clear", { method: "POST" });
+  }
+  loadLogs();
+};
 el("retry").onclick = () => {
   if (!import.meta.env.DEV) connect();
 };

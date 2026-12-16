@@ -31,7 +31,7 @@
           <i data-lucide="wifi"></i><span class="desktop">Wi-Fi Config</span
           ><span class="mobile">Connect</span>
         </button>
-        <button disabled>
+        <button id="logsBtn">
           <i data-lucide="file-text"></i><span class="desktop">Flight Logs</span
           ><span class="mobile">Logs</span>
         </button>
@@ -42,7 +42,8 @@
       </nav>
     </header>
     <main>
-      <div class="row intro">
+      <div id="telemetryView" class="view">
+        <div class="row intro">
         <div class="desktop">
           <h1>Live telemetry</h1>
           <p>Read-only flight controller data · refreshed up to 10 Hz</p>
@@ -105,6 +106,35 @@
           aria-label="Recent voltage and current, independently scaled"
         ></canvas>
       </section>
+      </div>
+      <div id="logsView" class="view" hidden>
+        <div class="row intro">
+          <div>
+            <h1>Flight logs</h1>
+            <p>Saved on ESP32 flash · oldest logs auto-delete when full</p>
+          </div>
+          <div class="tags">
+            <button class="blue" id="refreshLogs">
+              <i data-lucide="refresh-cw"></i>Refresh
+            </button>
+            <button class="danger" id="clearLogs">
+              <i data-lucide="trash-2"></i>Clear all
+            </button>
+          </div>
+        </div>
+        <section class="storage">
+          <div class="row">
+            <h2><i data-lucide="hard-drive"></i>Flash storage</h2>
+            <small id="storageText">—</small>
+          </div>
+          <div class="storage-bar"><div id="storageFill"></div></div>
+        </section>
+        <section class="logs-card">
+          <div id="logsList" class="logs-list">
+            <p class="empty">Loading logs…</p>
+          </div>
+        </section>
+      </div>
     </main>
     <dialog>
       <form method="dialog">
