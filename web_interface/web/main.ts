@@ -13,26 +13,39 @@ import {
   Trash2,
   RefreshCw,
   HardDrive,
+  TriangleAlert,
+  Eye,
+  EyeOff,
+  Lock,
+  Check,
+  ChevronRight,
+  Upload,
 } from "lucide";
 import { plot } from "./plot";
 
-createIcons({
-  icons: {
-    Navigation,
-    Wifi,
-    FileText,
-    Activity,
-    Settings,
-    BatteryFull,
-    LocateFixed,
-    Signal,
-    Gauge,
-    Download,
-    Trash2,
-    RefreshCw,
-    HardDrive,
-  },
-});
+const icons = {
+  Navigation,
+  Wifi,
+  FileText,
+  Activity,
+  Settings,
+  BatteryFull,
+  LocateFixed,
+  Signal,
+  Gauge,
+  Download,
+  Trash2,
+  RefreshCw,
+  HardDrive,
+  TriangleAlert,
+  Eye,
+  EyeOff,
+  Lock,
+  Check,
+  ChevronRight,
+  Upload,
+};
+createIcons({ icons });
 type Reading = number | null;
 interface Sample {
   sim: boolean;
@@ -136,8 +149,10 @@ function connect() {
 el("connect").onclick = () => dialog.showModal();
 const telemetryView = el("telemetryView");
 const logsView = el("logsView");
+const settingsView = el("settingsView");
 const liveBtn = el("live");
 const logsBtn = el("logsBtn");
+const settingsBtn = el("settingsBtn");
 let logsTimer: number | undefined;
 
 interface LogFile {
@@ -243,14 +258,19 @@ async function loadLogs() {
   }
 }
 
-function showView(view: "telemetry" | "logs") {
+function showView(view: "telemetry" | "logs" | "settings") {
+  const isTelemetry = view === "telemetry";
   const isLogs = view === "logs";
-  telemetryView.hidden = isLogs;
+  const isSettings = view === "settings";
+  telemetryView.hidden = !isTelemetry;
   logsView.hidden = !isLogs;
-  liveBtn.toggleAttribute("aria-current", !isLogs);
-  if (!isLogs) liveBtn.setAttribute("aria-current", "page");
+  settingsView.hidden = !isSettings;
+  liveBtn.toggleAttribute("aria-current", isTelemetry);
+  if (isTelemetry) liveBtn.setAttribute("aria-current", "page");
   logsBtn.toggleAttribute("aria-current", isLogs);
   if (isLogs) logsBtn.setAttribute("aria-current", "page");
+  settingsBtn.toggleAttribute("aria-current", isSettings);
+  if (isSettings) settingsBtn.setAttribute("aria-current", "page");
   clearInterval(logsTimer);
   if (isLogs) {
     loadLogs();
@@ -261,6 +281,104 @@ function showView(view: "telemetry" | "logs") {
 
 liveBtn.onclick = () => showView("telemetry");
 logsBtn.onclick = () => showView("logs");
+settingsBtn.onclick = () => showView("settings");
+
+// Settings UI state (placeholders — ESP32 actions wired later)
+const settingsPanels = {
+  wifi: el("settingsWifi"),
+  fc: el("settingsFc"),
+  logs: el("settingsLogs"),
+  device: el("settingsDevice"),
+} as const;
+type SettingsTab = keyof typeof settingsPanels;
+
+function showSettingsTab(tab: SettingsTab) {
+  for (const [key, panel] of Object.entries(settingsPanels)) {
+    panel.hidden = key !== tab;
+  }
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-settings-tab]")
+    .forEach((btn) => {
+      btn.setAttribute("aria-selected", String(btn.dataset.settingsTab === tab));
+    });
+}
+document
+  .querySelectorAll<HTMLButtonElement>("[data-settings-tab]")
+  .forEach((btn) => {
+    btn.onclick = () => showSettingsTab(btn.dataset.settingsTab as SettingsTab);
+  });
+
+function bindRadioGroup(selector: string) {
+  const buttons = document.querySelectorAll<HTMLButtonElement>(selector);
+  buttons.forEach((btn) => {
+    btn.onclick = () => {
+      buttons.forEach((other) =>
+        other.setAttribute("aria-pressed", String(other === btn)),
+      );
+    };
+  });
+}
+bindRadioGroup("[data-wifi-mode]");
+bindRadioGroup("[data-fc-fw]");
+bindRadioGroup("[data-fc-proto]");
+
+const wifiSsid = el("wifiSsid") as HTMLInputElement;
+const wifiPass = el("wifiPass") as HTMLInputElement;
+const togglePassBtn = el("togglePassBtn");
+togglePassBtn.onclick = () => {
+  const show = wifiPass.type === "password";
+  wifiPass.type = show ? "text" : "password";
+  togglePassBtn.setAttribute("aria-pressed", String(show));
+  togglePassBtn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  togglePassBtn.innerHTML = `<i data-lucide="${show ? "eye-off" : "eye"}"></i>`;
+  createIcons({ icons, nameAttr: "data-lucide" });
+};
+
+const networkItems = document.querySelectorAll<HTMLButtonElement>(".network-item");
+networkItems.forEach((item) => {
+  item.onclick = () => {
+    const pill = el("networkList").querySelector(".selected-pill");
+    networkItems.forEach((other) => {
+      other.setAttribute("aria-selected", String(other === item));
+    });
+    if (pill) item.querySelector(".network-meta")?.append(pill);
+    if (item.dataset.ssid) wifiSsid.value = item.dataset.ssid;
+  };
+});
+
+const savedDialog = el("savedDialog") as HTMLDialogElement;
+const rebootDialog = el("rebootDialog") as HTMLDialogElement;
+const resetDialog = el("resetDialog") as HTMLDialogElement;
+function showSaved(message: string) {
+  el("savedMessage").textContent = message;
+  savedDialog.showModal();
+}
+
+el("saveWifiBtn").onclick = () =>
+  showSaved(
+    "Wi-Fi configuration saved (placeholder). Changes will apply after ESP32 actions are connected.",
+  );
+el("scanWifiBtn").onclick = () => {
+  const btn = el("scanWifiBtn") as HTMLButtonElement;
+  btn.disabled = true;
+  window.setTimeout(() => {
+    btn.disabled = false;
+  }, 600);
+};
+el("otaBtn").onclick = () =>
+  showSaved("OTA update is a UI placeholder — ESP32 endpoint will be added later.");
+el("rebootBtn").onclick = () => rebootDialog.showModal();
+el("factoryResetBtn").onclick = () => resetDialog.showModal();
+el("confirmRebootBtn").onclick = () => {
+  rebootDialog.close();
+  showSaved("Reboot requested (placeholder — ESP32 action not connected yet).");
+};
+el("confirmResetBtn").onclick = () => {
+  resetDialog.close();
+  showSaved(
+    "Factory reset requested (placeholder — ESP32 action not connected yet).",
+  );
+};
 el("refreshLogs").onclick = () => loadLogs();
 el("clearLogs").onclick = async () => {
   if (!confirm("Delete all flight logs from ESP32?")) return;

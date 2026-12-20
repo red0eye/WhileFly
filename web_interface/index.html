@@ -38,7 +38,7 @@
         <button id="live" aria-current="page">
           <i data-lucide="activity"></i>Telemetry
         </button>
-        <button disabled><i data-lucide="settings"></i>Settings</button>
+        <button id="settingsBtn"><i data-lucide="settings"></i>Settings</button>
       </nav>
     </header>
     <main>
@@ -135,6 +135,368 @@
           </div>
         </section>
       </div>
+      <div id="settingsView" class="view" hidden>
+        <div class="settings-intro">
+          <h1>Settings</h1>
+          <p>Bridge, flight controller, log retention, and device management.</p>
+        </div>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab"
+            data-settings-tab="wifi"
+            aria-selected="true"
+          >
+            Wi-Fi
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab"
+            data-settings-tab="fc"
+            aria-selected="false"
+          >
+            Flight Controller
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab"
+            data-settings-tab="logs"
+            aria-selected="false"
+          >
+            Logs
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="settings-tab"
+            data-settings-tab="device"
+            aria-selected="false"
+          >
+            Device
+          </button>
+        </div>
+        <div class="settings-banner" role="status">
+          <i data-lucide="triangle-alert"></i>
+          <span>
+            Wi-Fi is disabled while armed. Settings and logs are available only on
+            the ground.
+          </span>
+        </div>
+
+        <div id="settingsWifi" class="settings-panel settings-split">
+          <section class="settings-card">
+            <div class="settings-head">
+              <div>
+                <h2>Network configuration</h2>
+                <p>Choose the bridge access mode and configure your connection.</p>
+              </div>
+            </div>
+            <div class="segmented" role="group" aria-label="Wi-Fi access mode">
+              <button
+                type="button"
+                class="seg-btn"
+                data-wifi-mode="ap"
+                aria-pressed="true"
+              >
+                <i data-lucide="wifi"></i>Access Point
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                data-wifi-mode="sta"
+                aria-pressed="false"
+              >
+                Station
+              </button>
+            </div>
+            <div class="field">
+              <label for="wifiSsid">SSID</label>
+              <input
+                id="wifiSsid"
+                type="text"
+                value="UAV_FIELD_5G"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="wifiPass">Password</label>
+              <div class="input-wrap">
+                <input
+                  id="wifiPass"
+                  type="password"
+                  value="whilefly-bridge"
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  id="togglePassBtn"
+                  class="icon-btn"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <i data-lucide="eye"></i>
+                </button>
+              </div>
+            </div>
+            <div class="toggle-card">
+              <div>
+                <strong>Disable Wi-Fi when Armed</strong>
+                <small>Recommended for flight safety</small>
+              </div>
+              <label class="switch">
+                <input id="wifiDisableArmed" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="card-footer">
+              <small>Changes apply after reboot.</small>
+              <button type="button" id="saveWifiBtn" class="btn-primary">
+                <i data-lucide="refresh-cw"></i>Save &amp; Reboot
+              </button>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <div class="row">
+              <h2>Nearby networks</h2>
+              <button type="button" id="scanWifiBtn" class="btn-secondary">
+                <i data-lucide="refresh-cw"></i>Scan
+              </button>
+            </div>
+            <div id="networkList" class="network-list">
+              <button
+                type="button"
+                class="network-item"
+                data-ssid="UAV_FIELD_5G"
+                aria-selected="true"
+              >
+                <span class="network-main">
+                  <i data-lucide="wifi"></i>
+                  <span>
+                    <strong>UAV_FIELD_5G</strong>
+                    <small>WPA2 · 5 GHz</small>
+                  </span>
+                </span>
+                <span class="network-meta">
+                  <span class="sig strong"><i data-lucide="lock"></i>Strong</span>
+                  <span class="selected-pill">
+                    <i data-lucide="navigation"></i>SELECTED
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="network-item"
+                data-ssid="Hangar_Guest"
+                aria-selected="false"
+              >
+                <span class="network-main">
+                  <i data-lucide="wifi"></i>
+                  <span>
+                    <strong>Hangar_Guest</strong>
+                    <small>WPA2 · 2.4 GHz</small>
+                  </span>
+                </span>
+                <span class="network-meta">
+                  <span class="sig good"><i data-lucide="lock"></i>Good</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="network-item"
+                data-ssid="FPV_Lab"
+                aria-selected="false"
+              >
+                <span class="network-main">
+                  <i data-lucide="wifi"></i>
+                  <span>
+                    <strong>FPV_Lab</strong>
+                    <small>Open network</small>
+                  </span>
+                </span>
+                <span class="network-meta">
+                  <span class="sig">Fair</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="network-item"
+                data-ssid="DroneOps_42"
+                aria-selected="false"
+              >
+                <span class="network-main">
+                  <i data-lucide="wifi"></i>
+                  <span>
+                    <strong>DroneOps_42</strong>
+                    <small>WPA2 · 2.4 GHz</small>
+                  </span>
+                </span>
+                <span class="network-meta">
+                  <span class="sig"><i data-lucide="lock"></i>Weak</span>
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div id="settingsFc" class="settings-panel" hidden>
+          <section class="settings-card">
+            <div class="row">
+              <h2 class="card-heading">
+                <i data-lucide="navigation"></i>Flight Controller
+              </h2>
+              <span class="pill green"><i data-lucide="check"></i>UART LINK</span>
+            </div>
+            <div class="field">
+              <span class="field-caption">Firmware</span>
+              <div class="segmented" role="group" aria-label="Flight controller firmware">
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-fc-fw="betaflight"
+                  aria-pressed="false"
+                >
+                  Betaflight
+                </button>
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-fc-fw="ardupilot"
+                  aria-pressed="true"
+                >
+                  ArduPilot
+                </button>
+              </div>
+            </div>
+            <div class="choice-grid" role="group" aria-label="Telemetry protocol">
+              <button
+                type="button"
+                class="choice-btn"
+                data-fc-proto="mavlink1"
+                aria-pressed="false"
+              >
+                <i data-lucide="check"></i>MAVLink v1
+              </button>
+              <button
+                type="button"
+                class="choice-btn"
+                data-fc-proto="mavlink2"
+                aria-pressed="true"
+              >
+                <i data-lucide="check"></i>MAVLink v2
+              </button>
+            </div>
+            <div class="field">
+              <label for="fcBaud">UART baud rate</label>
+              <div class="select-wrap">
+                <select id="fcBaud">
+                  <option value="115200">115200 baud</option>
+                  <option value="230400">230400 baud</option>
+                  <option value="460800">460800 baud</option>
+                  <option value="921600" selected>921600 baud</option>
+                </select>
+                <i data-lucide="chevron-right"></i>
+              </div>
+            </div>
+            <div class="status-box ok">
+              <i data-lucide="check"></i>
+              <div>
+                <strong>FC responding · heartbeat OK</strong>
+                <small id="fcHeartbeatAge">Heartbeat age · 0.42 s</small>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div id="settingsLogs" class="settings-panel" hidden>
+          <section class="settings-card">
+            <div class="row">
+              <h2 class="card-heading">
+                <i data-lucide="file-text"></i>Logs
+              </h2>
+              <span class="pill"><i data-lucide="check"></i>LOCAL POLICY</span>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <strong>Auto-delete old logs</strong>
+                <small>Delete when storage reaches the configured limit.</small>
+              </div>
+              <label class="switch">
+                <input id="autoDeleteLogs" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="field">
+              <label for="keepFiles">Keep last N files</label>
+              <div class="select-wrap">
+                <select id="keepFiles">
+                  <option value="10">10 files</option>
+                  <option value="20" selected>20 files</option>
+                  <option value="50">50 files</option>
+                  <option value="100">100 files</option>
+                </select>
+                <i data-lucide="chevron-right"></i>
+              </div>
+            </div>
+            <div class="field">
+              <label for="storageLimit">ESP32 storage limit</label>
+              <div class="select-wrap">
+                <select id="storageLimit">
+                  <option value="60">60% of flash</option>
+                  <option value="70">70% of flash</option>
+                  <option value="80" selected>80% of flash</option>
+                  <option value="90">90% of flash</option>
+                </select>
+                <i data-lucide="chevron-right"></i>
+              </div>
+            </div>
+            <div class="policy-note">
+              <i data-lucide="check"></i>
+              <span>FC logs are never auto-deleted.</span>
+            </div>
+          </section>
+        </div>
+
+        <div id="settingsDevice" class="settings-panel" hidden>
+          <section class="settings-card">
+            <div class="row">
+              <h2 class="card-heading">
+                <i data-lucide="settings"></i>Device
+              </h2>
+              <span class="pill blue"><i data-lucide="settings"></i>ESP32</span>
+            </div>
+            <div class="device-stats">
+              <div class="stat-box">
+                <span class="stat-label">Firmware</span>
+                <b id="devFirmware">v1.8.4</b>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Uptime</span>
+                <b id="devUptime">18d 06h 22m</b>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Free heap</span>
+                <b id="devHeap">184 KB</b>
+              </div>
+            </div>
+            <div class="device-actions">
+              <button type="button" id="otaBtn" class="btn-secondary">
+                <i data-lucide="upload"></i>OTA Update
+              </button>
+              <button type="button" id="rebootBtn" class="btn-secondary">
+                <i data-lucide="refresh-cw"></i>Reboot
+              </button>
+              <button type="button" id="factoryResetBtn" class="btn-danger">
+                <i data-lucide="trash-2"></i>Factory reset
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
     </main>
     <dialog>
       <form method="dialog">
@@ -148,6 +510,55 @@
           <a href="http://192.168.4.1/">192.168.4.1</a> in your browser.
         </p>
         <button class="blue" id="retry">Reconnect</button>
+      </form>
+    </dialog>
+    <dialog id="rebootDialog" class="settings-dialog">
+      <form method="dialog">
+        <div class="dialog-head warn">
+          <i data-lucide="refresh-cw"></i>
+          <h2>Reboot bridge now?</h2>
+        </div>
+        <div class="dialog-body">
+          The FC link will disconnect briefly while ESP32 Drone Bridge restarts.
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="confirmRebootBtn" class="btn-secondary">
+            Reboot
+          </button>
+          <button value="cancel" class="btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="resetDialog" class="settings-dialog">
+      <form method="dialog">
+        <div class="dialog-head danger">
+          <i data-lucide="triangle-alert"></i>
+          <h2>Factory reset?</h2>
+        </div>
+        <div class="dialog-body">
+          This erases saved Wi-Fi, FC serial, and log-retention settings. This
+          cannot be undone.
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="confirmResetBtn" class="btn-danger">
+            Factory reset
+          </button>
+          <button value="cancel" class="btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="savedDialog" class="settings-dialog">
+      <form method="dialog">
+        <div class="dialog-head ok">
+          <i data-lucide="check"></i>
+          <h2>Settings saved</h2>
+        </div>
+        <div id="savedMessage" class="dialog-body">
+          Configuration saved. The bridge will apply changes after reboot.
+        </div>
+        <div class="dialog-actions">
+          <button value="close" class="btn-secondary">Done</button>
+        </div>
       </form>
     </dialog>
     <script type="module" src="/web/main.ts"></script>
