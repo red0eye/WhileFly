@@ -50,6 +50,7 @@ type Reading = number | null;
 interface Sample {
   sim: boolean;
   sitl?: boolean;
+  fw?: string;
   online: boolean;
   armed: boolean | null;
   volt: Reading;
@@ -87,7 +88,13 @@ function display(s?: Sample) {
   el("info").textContent =
     el("ssid").textContent + " · " + el("link").textContent;
   el("link").className = data ? "green" : "";
-  el("source").textContent = s?.sitl ? "BF SITL" : s ? "BETAFLIGHT" : "OFFLINE";
+  el("source").textContent = s?.sitl
+    ? "BF SITL"
+    : s
+      ? s.fw === "ardupilot"
+        ? "ARDUPILOT"
+        : "BETAFLIGHT"
+      : "OFFLINE";
   el("sim").hidden = !s?.sim;
   el("armed").textContent =
     data?.armed == null ? "UNKNOWN" : data.armed ? "ARMED" : "DISARMED";
@@ -154,6 +161,7 @@ const liveBtn = el("live");
 const logsBtn = el("logsBtn");
 const settingsBtn = el("settingsBtn");
 let logsTimer: number | undefined;
+let settingsTimer: number | undefined;
 
 interface LogFile {
   name: string;
@@ -272,9 +280,14 @@ function showView(view: "telemetry" | "logs" | "settings") {
   settingsBtn.toggleAttribute("aria-current", isSettings);
   if (isSettings) settingsBtn.setAttribute("aria-current", "page");
   clearInterval(logsTimer);
+  clearInterval(settingsTimer);
   if (isLogs) {
     loadLogs();
     logsTimer = window.setInterval(loadLogs, 5000);
+  }
+  if (isSettings) {
+    loadSettings();
+    settingsTimer = window.setInterval(loadSettings, 3000);
   }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -283,7 +296,35 @@ liveBtn.onclick = () => showView("telemetry");
 logsBtn.onclick = () => showView("logs");
 settingsBtn.onclick = () => showView("settings");
 
-// Settings UI state (placeholders — ESP32 actions wired later)
+// Settings state & ESP32 API bindings (Wi-Fi tab kept as UI placeholder)
+interface SettingsState {
+  fcFirmware: "betaflight" | "ardupilot";
+  fcProtocol: "mavlink1" | "mavlink2";
+  fcBaud: number;
+  fcOnline: boolean;
+  fcHeartAgeMs: number;
+  logAutoDelete: boolean;
+  logKeepFiles: number;
+  logStorageLimitPct: number;
+  firmware: string;
+  uptimeSec: number;
+  freeHeap: number;
+}
+
+const devSettings: SettingsState = {
+  fcFirmware: "betaflight",
+  fcProtocol: "mavlink2",
+  fcBaud: 57600,
+  fcOnline: false,
+  fcHeartAgeMs: -1,
+  logAutoDelete: true,
+  logKeepFiles: 20,
+  logStorageLimitPct: 80,
+  firmware: "v1.8.4",
+  uptimeSec: 125,
+  freeHeap: 184 * 1024,
+};
+
 const settingsPanels = {
   wifi: el("settingsWifi"),
   fc: el("settingsFc"),
@@ -308,19 +349,136 @@ document
     btn.onclick = () => showSettingsTab(btn.dataset.settingsTab as SettingsTab);
   });
 
-function bindRadioGroup(selector: string) {
-  const buttons = document.querySelectorAll<HTMLButtonElement>(selector);
-  buttons.forEach((btn) => {
+let toastTimer: number | undefined;
+function showToast(text: string, isError = false) {
+  const toast = el("settingsToast");
+  el("toastText").textContent = text;
+  toast.className = isError ? "toast error" : "toast";
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+  }, 2400);
+}
+
+function fmtUptime(sec: number) {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (d > 0) return `${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  return `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+function renderSettings(s: SettingsState) {
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-fc-fw]")
+    .forEach((btn) =>
+      btn.setAttribute("aria-pressed", String(btn.dataset.fcFw === s.fcFirmware)),
+    );
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-fc-proto]")
+    .forEach((btn) =>
+      btn.setAttribute(
+        "aria-pressed",
+        String(btn.dataset.fcProto === s.fcProtocol),
+      ),
+    );
+  (el("fcBaud") as HTMLSelectElement).value = String(s.fcBaud);
+
+  const box = el("fcStatusBox");
+  box.className = s.fcOnline ? "status-box ok" : "status-box";
+  el("fcStatusTitle").textContent = s.fcOnline
+    ? "FC responding · heartbeat OK"
+    : "Waiting for flight controller";
+  el("fcHeartbeatAge").textContent =
+    s.fcOnline && s.fcHeartAgeMs >= 0
+      ? `Heartbeat age · ${(s.fcHeartAgeMs / 1000).toFixed(2)} s`
+      : "No FC heartbeat · simulation active";
+
+  (el("autoDeleteLogs") as HTMLInputElement).checked = s.logAutoDelete;
+  (el("keepFiles") as HTMLSelectElement).value = String(s.logKeepFiles);
+  (el("storageLimit") as HTMLSelectElement).value = String(s.logStorageLimitPct);
+
+  el("devFirmware").textContent = s.firmware;
+  el("devUptime").textContent = fmtUptime(s.uptimeSec);
+  el("devHeap").textContent = fmtBytes(s.freeHeap);
+}
+
+async function loadSettings() {
+  if (import.meta.env.DEV) {
+    devSettings.uptimeSec = Math.floor(performance.now() / 1000);
+    renderSettings(devSettings);
+    return;
+  }
+  try {
+    const resp = await fetch("/api/settings");
+    if (resp.ok) renderSettings(await resp.json());
+  } catch {
+    // Keep last rendered values if bridge is temporarily unreachable
+  }
+}
+
+async function saveSettings(patch: Record<string, string | number | boolean>) {
+  if (import.meta.env.DEV) {
+    Object.assign(devSettings, patch);
+    renderSettings(devSettings);
+    showToast("Settings saved (dev)");
+    return;
+  }
+  try {
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(patch)) body.set(k, String(v));
+    const resp = await fetch("/api/settings", { method: "POST", body });
+    if (!resp.ok) throw new Error();
+    renderSettings(await resp.json());
+    showToast("Settings saved");
+  } catch {
+    showToast("Failed to save settings", true);
+  }
+}
+
+// Wi-Fi tab remains local UI placeholder for teammate
+document
+  .querySelectorAll<HTMLButtonElement>("[data-wifi-mode]")
+  .forEach((btn, _, all) => {
     btn.onclick = () => {
-      buttons.forEach((other) =>
+      all.forEach((other) =>
         other.setAttribute("aria-pressed", String(other === btn)),
       );
     };
   });
-}
-bindRadioGroup("[data-wifi-mode]");
-bindRadioGroup("[data-fc-fw]");
-bindRadioGroup("[data-fc-proto]");
+
+document
+  .querySelectorAll<HTMLButtonElement>("[data-fc-fw]")
+  .forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.fcFw) saveSettings({ fcFirmware: btn.dataset.fcFw });
+    };
+  });
+document
+  .querySelectorAll<HTMLButtonElement>("[data-fc-proto]")
+  .forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.dataset.fcProto)
+        saveSettings({ fcProtocol: btn.dataset.fcProto });
+    };
+  });
+(el("fcBaud") as HTMLSelectElement).onchange = (e) => {
+  saveSettings({ fcBaud: Number((e.target as HTMLSelectElement).value) });
+};
+(el("autoDeleteLogs") as HTMLInputElement).onchange = (e) => {
+  saveSettings({ logAutoDelete: (e.target as HTMLInputElement).checked });
+};
+(el("keepFiles") as HTMLSelectElement).onchange = (e) => {
+  saveSettings({ logKeepFiles: Number((e.target as HTMLSelectElement).value) });
+};
+(el("storageLimit") as HTMLSelectElement).onchange = (e) => {
+  saveSettings({
+    logStorageLimitPct: Number((e.target as HTMLSelectElement).value),
+  });
+};
 
 const wifiSsid = el("wifiSsid") as HTMLInputElement;
 const wifiPass = el("wifiPass") as HTMLInputElement;
@@ -349,15 +507,18 @@ networkItems.forEach((item) => {
 const savedDialog = el("savedDialog") as HTMLDialogElement;
 const rebootDialog = el("rebootDialog") as HTMLDialogElement;
 const resetDialog = el("resetDialog") as HTMLDialogElement;
-function showSaved(message: string) {
+function showSaved(message: string, title = "Settings saved", isError = false) {
+  const head = el("savedHead");
+  head.className = isError ? "dialog-head err" : "dialog-head ok";
+  el("savedIcon").innerHTML = `<i data-lucide="${isError ? "triangle-alert" : "check"}"></i>`;
+  createIcons({ icons, nameAttr: "data-lucide" });
+  el("savedTitle").textContent = title;
   el("savedMessage").textContent = message;
   savedDialog.showModal();
 }
 
 el("saveWifiBtn").onclick = () =>
-  showSaved(
-    "Wi-Fi configuration saved (placeholder). Changes will apply after ESP32 actions are connected.",
-  );
+  showSaved("Wi-Fi settings are currently a placeholder and not applied on ESP32.");
 el("scanWifiBtn").onclick = () => {
   const btn = el("scanWifiBtn") as HTMLButtonElement;
   btn.disabled = true;
@@ -365,19 +526,120 @@ el("scanWifiBtn").onclick = () => {
     btn.disabled = false;
   }, 600);
 };
-el("otaBtn").onclick = () =>
-  showSaved("OTA update is a UI placeholder — ESP32 endpoint will be added later.");
+
+const otaFile = el("otaFile") as HTMLInputElement;
+const otaBtn = el("otaBtn") as HTMLButtonElement;
+const otaProgress = el("otaProgress");
+const otaDialog = el("otaDialog") as HTMLDialogElement;
+let pendingOtaFile: File | undefined;
+
+otaBtn.onclick = () => otaFile.click();
+otaFile.onchange = () => {
+  const file = otaFile.files?.[0];
+  otaFile.value = "";
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".bin")) {
+    showToast("Please select a .bin firmware file", true);
+    return;
+  }
+  pendingOtaFile = file;
+  el("otaConfirmText").textContent =
+    `Flash "${file.name}" (${fmtBytes(file.size)}) to ESP32? The bridge will reboot automatically when done.`;
+  otaDialog.showModal();
+};
+
+el("confirmOtaBtn").onclick = () => {
+  const file = pendingOtaFile;
+  pendingOtaFile = undefined;
+  otaDialog.close();
+  if (!file) return;
+  if (import.meta.env.DEV) {
+    showSaved(`Simulated OTA upload of ${file.name} (dev mode).`);
+    return;
+  }
+
+  otaBtn.disabled = true;
+  otaProgress.hidden = false;
+  el("otaLabel").textContent = `Uploading ${file.name}…`;
+  el("otaPct").textContent = "0%";
+  el("otaFill").style.width = "0%";
+
+  const form = new FormData();
+  form.append("firmware", file, file.name);
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", `/api/device/ota?size=${file.size}`);
+  xhr.upload.onprogress = (ev) => {
+    if (!ev.lengthComputable) return;
+    const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+    el("otaPct").textContent = `${pct}%`;
+    el("otaFill").style.width = `${pct}%`;
+  };
+  xhr.onload = () => {
+    otaBtn.disabled = false;
+    otaProgress.hidden = true;
+    if (xhr.status >= 200 && xhr.status < 300) {
+      showSaved(
+        "Firmware uploaded successfully. The ESP32 is rebooting — reconnect to Wi-Fi in a few seconds.",
+      );
+    } else {
+      let msg = "OTA update failed.";
+      try {
+        const res = JSON.parse(xhr.responseText);
+        if (res.error) msg = `OTA update failed: ${res.error}`;
+      } catch {
+        // ignore JSON parse error
+      }
+      showSaved(msg, "OTA update failed", true);
+    }
+  };
+  xhr.onerror = () => {
+    otaBtn.disabled = false;
+    otaProgress.hidden = true;
+    showToast("OTA upload interrupted", true);
+  };
+  xhr.send(form);
+};
+
 el("rebootBtn").onclick = () => rebootDialog.showModal();
 el("factoryResetBtn").onclick = () => resetDialog.showModal();
-el("confirmRebootBtn").onclick = () => {
+el("confirmRebootBtn").onclick = async () => {
   rebootDialog.close();
-  showSaved("Reboot requested (placeholder — ESP32 action not connected yet).");
+  if (import.meta.env.DEV) {
+    showSaved("Bridge reboot requested (dev mode).");
+    return;
+  }
+  try {
+    await fetch("/api/device/reboot", { method: "POST" });
+    showSaved(
+      "ESP32 Drone Bridge is rebooting. Reconnect to Wi-Fi in a few seconds.",
+    );
+  } catch {
+    showToast("Failed to send reboot command", true);
+  }
 };
-el("confirmResetBtn").onclick = () => {
+el("confirmResetBtn").onclick = async () => {
   resetDialog.close();
-  showSaved(
-    "Factory reset requested (placeholder — ESP32 action not connected yet).",
-  );
+  if (import.meta.env.DEV) {
+    Object.assign(devSettings, {
+      fcFirmware: "betaflight",
+      fcProtocol: "mavlink2",
+      fcBaud: 57600,
+      logAutoDelete: true,
+      logKeepFiles: 20,
+      logStorageLimitPct: 80,
+    });
+    renderSettings(devSettings);
+    showSaved("Settings reset to defaults (dev mode).");
+    return;
+  }
+  try {
+    await fetch("/api/device/reset", { method: "POST" });
+    showSaved(
+      "Settings erased and restored to defaults. The ESP32 is rebooting — reconnect in a few seconds.",
+    );
+  } catch {
+    showToast("Failed to reset settings", true);
+  }
 };
 el("refreshLogs").onclick = () => loadLogs();
 el("clearLogs").onclick = async () => {

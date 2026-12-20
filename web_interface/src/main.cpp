@@ -5,6 +5,10 @@
 #include <LittleFS.h>
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
+#include <esp_ota_ops.h>
+#include <esp_log.h>
+#include <cstdarg>
+#include "settings.h"
 #include "telemetry.h"
 #include "logger.h"
 #include "dashboard.h"
@@ -15,6 +19,48 @@ AsyncWebServer server(80);
 AsyncWebSocket events("/ws");
 DNSServer dns;
 bool apReady = false;
+volatile uint32_t rebootAt = 0;
+String otaError;
+size_t otaExpected = 0;
+size_t otaWritten = 0;
+esp_ota_handle_t otaHandle = 0;
+const esp_partition_t* otaPart = nullptr;
+bool otaActive = false;
+bool otaDone = false;
+String otaLog;
+vprintf_like_t prevLogVprintf = nullptr;
+
+int otaLogCapture(const char* fmt, va_list args) {
+  char buf[192];
+  va_list copy;
+  va_copy(copy, args);
+  int n = vsnprintf(buf, sizeof(buf), fmt, copy);
+  va_end(copy);
+  if (n > 0 && otaLog.length() < 300) {
+    otaLog += buf;
+  }
+  return prevLogVprintf ? prevLogVprintf(fmt, args) : n;
+}
+
+bool getParamValue(AsyncWebServerRequest* req, const char* name, String& out) {
+  if (req->hasParam(name, true)) {
+    out = req->getParam(name, true)->value();
+    return true;
+  }
+  if (req->hasParam(name)) {
+    out = req->getParam(name)->value();
+    return true;
+  }
+  return false;
+}
+
+String settingsJSON() {
+  uint32_t now = millis();
+  bool online = telemetry::testing ? telemetry::sitl.heart.fresh(now) : telemetry::uartOnline(now);
+  int32_t ageMs = telemetry::heartbeatAgeMs(now);
+  uint64_t uptimeSec = static_cast<uint64_t>(esp_timer_get_time()) / 1000000ULL;
+  return settings::toJSON(online, ageMs, uptimeSec, ESP.getFreeHeap());
+}
 
 void serveAsset(AsyncWebServerRequest* req, const Asset& asset) {
   String path(asset.path);
@@ -40,7 +86,8 @@ String password() {
 
 void setup() {
   Serial.begin(115200);
-  Serial2.begin(telemetry::kBaud, SERIAL_8N1, telemetry::kRx, telemetry::kTx);
+  settings::begin();
+  Serial2.begin(settings::current.fcBaud, SERIAL_8N1, telemetry::kRx, telemetry::kTx);
   logger::begin();
   String key = password();
   WiFi.mode(WIFI_AP);
@@ -86,6 +133,147 @@ void setup() {
     logger::clearAll();
     req->send(200, "application/json", "{\"ok\":true}");
   });
+  server.on("/api/settings", HTTP_GET, [](AsyncWebServerRequest* req) {
+    req->send(200, "application/json", settingsJSON());
+  });
+  server.on("/api/settings", HTTP_POST, [](AsyncWebServerRequest* req) {
+    String val;
+    bool baudChanged = false;
+    bool logChanged = false;
+
+    if (getParamValue(req, "fcFirmware", val) && settings::isValidFirmware(val)) {
+      settings::current.fcFirmware = val;
+    }
+    if (getParamValue(req, "fcProtocol", val) && settings::isValidProtocol(val)) {
+      settings::current.fcProtocol = val;
+    }
+    if (getParamValue(req, "fcBaud", val)) {
+      uint32_t baud = static_cast<uint32_t>(val.toInt());
+      if (settings::isValidBaud(baud) && baud != settings::current.fcBaud) {
+        settings::current.fcBaud = baud;
+        baudChanged = true;
+      }
+    }
+    if (getParamValue(req, "logAutoDelete", val)) {
+      settings::current.logAutoDelete = (val == "1" || val == "true");
+      logChanged = true;
+    }
+    if (getParamValue(req, "logKeepFiles", val)) {
+      uint16_t keep = static_cast<uint16_t>(val.toInt());
+      if (settings::isValidKeepFiles(keep)) {
+        settings::current.logKeepFiles = keep;
+        logChanged = true;
+      }
+    }
+    if (getParamValue(req, "logStorageLimitPct", val)) {
+      uint8_t limit = static_cast<uint8_t>(val.toInt());
+      if (settings::isValidStorageLimit(limit)) {
+        settings::current.logStorageLimitPct = limit;
+        logChanged = true;
+      }
+    }
+
+    settings::save();
+    if (baudChanged) {
+      Serial2.updateBaudRate(settings::current.fcBaud);
+    }
+    if (logChanged) {
+      logger::ensureSpace();
+    }
+    req->send(200, "application/json", settingsJSON());
+  });
+  server.on("/api/device/reboot", HTTP_POST, [](AsyncWebServerRequest* req) {
+    rebootAt = millis() + 400;
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on("/api/device/reset", HTTP_POST, [](AsyncWebServerRequest* req) {
+    settings::reset();
+    rebootAt = millis() + 400;
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
+  server.on(
+      "/api/device/ota", HTTP_POST,
+      [](AsyncWebServerRequest* req) {
+        if (otaDone && otaError.isEmpty()) {
+          rebootAt = millis() + 500;
+          req->send(200, "application/json", "{\"ok\":true}");
+        } else {
+          if (otaActive) {
+            esp_ota_abort(otaHandle);
+            otaActive = false;
+          }
+          String err = otaError.isEmpty() ? String("OTA did not complete") : otaError;
+          err.replace("\"", "'");
+          req->send(500, "application/json", "{\"ok\":false,\"error\":\"" + err + "\"}");
+        }
+      },
+      [](AsyncWebServerRequest* req, const String& filename, size_t index, uint8_t* data, size_t len, bool final) {
+        if (!index) {
+          if (otaActive) {
+            esp_ota_abort(otaHandle);
+            otaActive = false;
+          }
+          otaError = "";
+          otaDone = false;
+          otaWritten = 0;
+          otaExpected = req->hasParam("size") ? static_cast<size_t>(req->getParam("size")->value().toInt()) : 0;
+          logger::closeActive();
+          otaPart = esp_ota_get_next_update_partition(NULL);
+          if (!otaPart) {
+            otaError = "No OTA partition found";
+            return;
+          }
+          esp_err_t err = esp_ota_begin(otaPart, OTA_WITH_SEQUENTIAL_WRITES, &otaHandle);
+          if (err != ESP_OK) {
+            otaError = String("esp_ota_begin: ") + esp_err_to_name(err);
+            return;
+          }
+          otaActive = true;
+          Serial.printf("[OTA] Start: %s -> %s (expected=%u)\n",
+                        filename.c_str(), otaPart->label, static_cast<unsigned>(otaExpected));
+        }
+        if (len && otaActive && otaError.isEmpty()) {
+          if (index != otaWritten) {
+            otaError = "offset mismatch (" + String(index) + " != " + String(otaWritten) + ")";
+          } else {
+            esp_err_t err = esp_ota_write(otaHandle, data, len);
+            if (err != ESP_OK) {
+              otaError = String("esp_ota_write: ") + esp_err_to_name(err);
+            } else {
+              otaWritten += len;
+            }
+          }
+        }
+        if (final && otaActive && otaError.isEmpty()) {
+          if (otaExpected > 0 && otaWritten != otaExpected) {
+            otaError = "size mismatch (" + String(otaWritten) + "/" + String(otaExpected) + ")";
+          } else {
+            otaLog = "";
+            prevLogVprintf = esp_log_set_vprintf(otaLogCapture);
+            esp_err_t err = esp_ota_end(otaHandle);
+            esp_log_set_vprintf(prevLogVprintf);
+            prevLogVprintf = nullptr;
+            otaActive = false;
+            if (err != ESP_OK) {
+              otaLog.replace("\r", " ");
+              otaLog.replace("\n", " ");
+              otaLog.trim();
+              otaError = String("esp_ota_end: ") + esp_err_to_name(err) +
+                         " [part=" + otaPart->label + ", written=" + String(otaWritten) + "]";
+              if (!otaLog.isEmpty()) otaError += " | " + otaLog;
+            } else {
+              err = esp_ota_set_boot_partition(otaPart);
+              if (err != ESP_OK) {
+                otaError = String("set_boot: ") + esp_err_to_name(err);
+              } else {
+                otaDone = true;
+                Serial.printf("[OTA] Success: %u bytes -> %s\n",
+                              static_cast<unsigned>(otaWritten), otaPart->label);
+              }
+            }
+          }
+        }
+      });
   server.onNotFound([](AsyncWebServerRequest* req){
     if (req->url().startsWith("/assets/") || req->url().startsWith("/api/")) return req->send(404);
     req->redirect("http://192.168.4.1/");
@@ -94,6 +282,10 @@ void setup() {
 }
 
 void loop() {
+  if (rebootAt && static_cast<int32_t>(millis() - rebootAt) >= 0) {
+    delay(50);
+    ESP.restart();
+  }
   telemetry::readMavlink();
   dns.processNextRequest();
   // USB-only status query for boards that enumerate after the boot messages.

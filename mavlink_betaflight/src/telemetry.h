@@ -5,6 +5,7 @@
 #else
 #include <MAVLink.h>
 #endif
+#include "settings.h"
 
 namespace telemetry {
 constexpr unsigned kBaud = 57600;
@@ -151,6 +152,15 @@ inline void simulate(uint32_t now) {
   emit();
 }
 
+inline bool uartOnline(uint32_t now) {
+  return uart.heart.fresh(now);
+}
+
+inline int32_t heartbeatAgeMs(uint32_t now) {
+  if (testing && sitl.heart.valid) return static_cast<int32_t>(now - sitl.heart.at);
+  return uart.heart.valid ? static_cast<int32_t>(now - uart.heart.at) : -1;
+}
+
 inline String getTelemetryJSON(uint32_t now) {
   // Once a controller has been heard, a lost link must never revert to demo readings.
   const bool sim = !uart.heart.valid;
@@ -165,6 +175,7 @@ inline String getTelemetryJSON(uint32_t now) {
   json.reserve(320);
   json = sim ? "{\"sim\":true" : "{\"sim\":false";
   json += testing ? ",\"sitl\":true" : ",\"sitl\":false";
+  json += ",\"fw\":\"" + settings::current.fcFirmware + "\"";
   json += online ? ",\"online\":true" : ",\"online\":false";
   json += !online ? ",\"armed\":null" : s.armed ? ",\"armed\":true" : ",\"armed\":false";
   auto field = [&](const char* name, bool valid, double value, int digits = 0) {

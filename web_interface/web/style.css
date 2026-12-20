@@ -812,8 +812,8 @@ dialog button:first-of-type {
 .dialog-head.warn h2 {
   color: #f59e0b;
 }
-.dialog-head.danger,
-.dialog-head.danger h2 {
+.dialog-head.err,
+.dialog-head.err h2 {
   color: var(--red);
 }
 .dialog-head.ok,
@@ -838,6 +838,41 @@ dialog button:first-of-type {
 .settings-dialog button {
   font-size: 14px;
   height: 44px;
+}
+.ota-progress {
+  display: grid;
+  gap: 6px;
+}
+.ota-progress .storage-bar {
+  margin-top: 0;
+}
+#otaFill {
+  height: 100%;
+  width: 0%;
+  background: var(--cyan);
+  transition: width 0.15s ease;
+}
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #0e2a27;
+  border: 1px solid #166534;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 10px 30px #00000066;
+}
+.toast.error {
+  background: #351a23;
+  border-color: var(--red);
+  color: var(--red);
 }
 @media (max-width: 950px) {
   main {
@@ -1026,6 +1061,16 @@ dialog button:first-of-type {
   .device-actions {
     flex-direction: column;
     align-items: stretch;
+  }
+  .field input,
+  .select-wrap select {
+    font-size: 16px;
+  }
+  .toast {
+    left: 15px;
+    right: 15px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    justify-content: center;
   }
 }
 @media (max-width: 360px) {

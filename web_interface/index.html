@@ -146,7 +146,7 @@
             role="tab"
             class="settings-tab"
             data-settings-tab="wifi"
-            aria-selected="true"
+            aria-selected="false"
           >
             Wi-Fi
           </button>
@@ -155,7 +155,7 @@
             role="tab"
             class="settings-tab"
             data-settings-tab="fc"
-            aria-selected="false"
+            aria-selected="true"
           >
             Flight Controller
           </button>
@@ -186,7 +186,7 @@
           </span>
         </div>
 
-        <div id="settingsWifi" class="settings-panel settings-split">
+        <div id="settingsWifi" class="settings-panel settings-split" hidden>
           <section class="settings-card">
             <div class="settings-head">
               <div>
@@ -219,6 +219,8 @@
                 type="text"
                 value="UAV_FIELD_5G"
                 autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
                 spellcheck="false"
               />
             </div>
@@ -229,7 +231,7 @@
                   id="wifiPass"
                   type="password"
                   value="whilefly-bridge"
-                  autocomplete="off"
+                  autocomplete="new-password"
                 />
                 <button
                   type="button"
@@ -343,7 +345,7 @@
           </section>
         </div>
 
-        <div id="settingsFc" class="settings-panel" hidden>
+        <div id="settingsFc" class="settings-panel">
           <section class="settings-card">
             <div class="row">
               <h2 class="card-heading">
@@ -394,19 +396,20 @@
               <label for="fcBaud">UART baud rate</label>
               <div class="select-wrap">
                 <select id="fcBaud">
+                  <option value="57600" selected>57600 baud</option>
                   <option value="115200">115200 baud</option>
                   <option value="230400">230400 baud</option>
                   <option value="460800">460800 baud</option>
-                  <option value="921600" selected>921600 baud</option>
+                  <option value="921600">921600 baud</option>
                 </select>
                 <i data-lucide="chevron-right"></i>
               </div>
             </div>
-            <div class="status-box ok">
+            <div id="fcStatusBox" class="status-box">
               <i data-lucide="check"></i>
               <div>
-                <strong>FC responding · heartbeat OK</strong>
-                <small id="fcHeartbeatAge">Heartbeat age · 0.42 s</small>
+                <strong id="fcStatusTitle">Waiting for flight controller</strong>
+                <small id="fcHeartbeatAge">No FC heartbeat · simulation active</small>
               </div>
             </div>
           </section>
@@ -484,6 +487,7 @@
               </div>
             </div>
             <div class="device-actions">
+              <input id="otaFile" type="file" accept=".bin,application/octet-stream" hidden />
               <button type="button" id="otaBtn" class="btn-secondary">
                 <i data-lucide="upload"></i>OTA Update
               </button>
@@ -493,6 +497,13 @@
               <button type="button" id="factoryResetBtn" class="btn-danger">
                 <i data-lucide="trash-2"></i>Factory reset
               </button>
+            </div>
+            <div id="otaProgress" class="ota-progress" hidden>
+              <div class="row">
+                <small id="otaLabel">Uploading firmware…</small>
+                <small id="otaPct">0%</small>
+              </div>
+              <div class="storage-bar"><div id="otaFill"></div></div>
             </div>
           </section>
         </div>
@@ -531,7 +542,7 @@
     </dialog>
     <dialog id="resetDialog" class="settings-dialog">
       <form method="dialog">
-        <div class="dialog-head danger">
+        <div class="dialog-head err">
           <i data-lucide="triangle-alert"></i>
           <h2>Factory reset?</h2>
         </div>
@@ -547,11 +558,28 @@
         </div>
       </form>
     </dialog>
+    <dialog id="otaDialog" class="settings-dialog">
+      <form method="dialog">
+        <div class="dialog-head warn">
+          <i data-lucide="upload"></i>
+          <h2>Flash firmware via OTA?</h2>
+        </div>
+        <div id="otaConfirmText" class="dialog-body">
+          Upload firmware binary to ESP32 and reboot automatically.
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="confirmOtaBtn" class="btn-primary">
+            Flash &amp; Reboot
+          </button>
+          <button value="cancel" class="btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="savedDialog" class="settings-dialog">
       <form method="dialog">
-        <div class="dialog-head ok">
-          <i data-lucide="check"></i>
-          <h2>Settings saved</h2>
+        <div id="savedHead" class="dialog-head ok">
+          <span id="savedIcon"><i data-lucide="check"></i></span>
+          <h2 id="savedTitle">Settings saved</h2>
         </div>
         <div id="savedMessage" class="dialog-body">
           Configuration saved. The bridge will apply changes after reboot.
@@ -561,6 +589,10 @@
         </div>
       </form>
     </dialog>
+    <div id="settingsToast" class="toast" role="status" hidden>
+      <i data-lucide="check"></i>
+      <span id="toastText">Settings saved</span>
+    </div>
     <script type="module" src="/web/main.ts"></script>
   </body>
 </html>

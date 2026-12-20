@@ -5,6 +5,7 @@
 #include <vector>
 #include <algorithm>
 #include "telemetry.h"
+#include "settings.h"
 
 namespace logger {
 
@@ -73,13 +74,13 @@ inline size_t freeBytes() {
   return total > used ? total - used : 0;
 }
 
-// Ring-buffer eviction: delete oldest flight logs until enough flash space is free.
+// Ring-buffer eviction: delete oldest flight logs according to saved retention settings.
 inline void ensureSpace(size_t minFree = kMinFreeBytes) {
-  if (!ready) return;
+  if (!ready || !settings::current.logAutoDelete) return;
   size_t total = LittleFS.totalBytes();
   if (total == 0) return;
   size_t targetFree = min(minFree, total / 3);
-  if (freeBytes() >= targetFree) return;
+  size_t maxUsed = (total * settings::current.logStorageLimitPct) / 100;
 
   auto logs = scanLogs();
   // Sort oldest first (lowest sequence number)
@@ -87,12 +88,20 @@ inline void ensureSpace(size_t minFree = kMinFreeBytes) {
     return a.seq < b.seq;
   });
 
+  size_t closedCount = 0;
   for (const auto& entry : logs) {
-    if (freeBytes() >= targetFree) break;
+    if (entry.name != activeName) ++closedCount;
+  }
+
+  for (const auto& entry : logs) {
+    bool overSpace = freeBytes() < targetFree || LittleFS.usedBytes() > maxUsed;
+    bool overCount = closedCount > settings::current.logKeepFiles;
+    if (!overSpace && !overCount) break;
     if (entry.name == activeName) continue;
     String path = String(kDir) + "/" + entry.name;
     if (LittleFS.remove(path)) {
-      Serial.printf("[LOGGER] Storage low, removed oldest log: %s (%u B)\n",
+      if (closedCount > 0) --closedCount;
+      Serial.printf("[LOGGER] Retention prune removed oldest log: %s (%u B)\n",
                     entry.name.c_str(), static_cast<unsigned>(entry.size));
     }
   }
